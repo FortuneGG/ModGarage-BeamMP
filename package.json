@@ -8,8 +8,32 @@
     "build:electron": "tsc -p tsconfig.electron.json",
     "build:web": "vite build",
     "build": "npm run build:web && npm run build:electron",
+    "dist:win": "npm run build && electron-builder --win portable",
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit"
+  },
+  "build": {
+    "appId": "com.fortunegg.modgarage.beammp",
+    "productName": "ModGarage для BeamMP",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "ModGarage-BeamMP-${version}-x64.exe"
+    }
   },
   "dependencies": {
     "adm-zip": "^0.5.16",
@@ -27,6 +51,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.0",
     "electron": "^33.2.1",
+    "electron-builder": "^26.18.0",
     "typescript": "^5.7.2",
     "vite": "^6.0.3",
     "wait-on": "^8.0.1"
