@@ -2,9 +2,13 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import {
   AppSettings,
   ApplyChangesPayload,
+  ModCatalogSite,
   ModPackOptions,
   ModPackProgress,
+  RemoteDownloadProgress,
   ServerRuntimeState,
+  SyncDownloadProgress,
+  SyncManifestFile,
 } from '../shared/types';
 
 const api = {
@@ -20,6 +24,8 @@ const api = {
 
   pickFolder: (title?: string) => ipcRenderer.invoke('dialog:pickFolder', title),
   pickZipFiles: () => ipcRenderer.invoke('dialog:pickZipFiles'),
+  pickExeFile: (title?: string) => ipcRenderer.invoke('dialog:pickExeFile', title),
+  launchBeamMP: () => ipcRenderer.invoke('beammp:launchClient'),
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
 
   openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url),
@@ -56,6 +62,53 @@ const api = {
 
   buildModPack: (options: ModPackOptions) =>
     ipcRenderer.invoke('modpack:build', options),
+
+  getCatalogSites: () => ipcRenderer.invoke('catalog:getSites'),
+  addCatalogSite: (site: Omit<ModCatalogSite, 'id'>) =>
+    ipcRenderer.invoke('catalog:addSite', site),
+  removeCatalogSite: (siteId: string) =>
+    ipcRenderer.invoke('catalog:removeSite', siteId),
+  fetchCatalogPage: (params: {
+    siteId: string;
+    category: 'all' | 'vehicle' | 'map';
+    page: number;
+    search?: string;
+  }) => ipcRenderer.invoke('catalog:fetchPage', params),
+  getRemoteModDetails: (modUrl: string) =>
+    ipcRenderer.invoke('catalog:getDetails', modUrl),
+  downloadRemoteLink: (url: string, isDirectZip: boolean) =>
+    ipcRenderer.invoke('catalog:downloadLink', url, isDirectZip),
+
+  onDownloadProgress: (callback: (progress: RemoteDownloadProgress) => void) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      progress: RemoteDownloadProgress
+    ) => callback(progress);
+    ipcRenderer.on('catalog:downloadProgress', handler);
+    return () => ipcRenderer.removeListener('catalog:downloadProgress', handler);
+  },
+
+  getSyncHostStatus: () => ipcRenderer.invoke('sync:getHostStatus'),
+  startSyncHost: (port: number) => ipcRenderer.invoke('sync:startHost', port),
+  stopSyncHost: () => ipcRenderer.invoke('sync:stopHost'),
+  getDefaultClientModsDir: () => ipcRenderer.invoke('sync:getDefaultClientDir'),
+  checkClientSync: (hostUrl: string, targetDir: string) =>
+    ipcRenderer.invoke('sync:checkClient', hostUrl, targetDir),
+  downloadClientSync: (params: {
+    hostUrl: string;
+    targetDir: string;
+    files: SyncManifestFile[];
+    concurrency?: number;
+  }) => ipcRenderer.invoke('sync:downloadClient', params),
+  cancelClientSync: () => ipcRenderer.invoke('sync:cancelClient'),
+  onSyncClientProgress: (callback: (progress: SyncDownloadProgress) => void) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      progress: SyncDownloadProgress
+    ) => callback(progress);
+    ipcRenderer.on('sync:clientProgress', handler);
+    return () => ipcRenderer.removeListener('sync:clientProgress', handler);
+  },
 
   onServerState: (callback: (state: ServerRuntimeState) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, state: ServerRuntimeState) =>

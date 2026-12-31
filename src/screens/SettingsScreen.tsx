@@ -37,6 +37,20 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     }
   };
 
+  const pickGameModsDir = async () => {
+    const dir = await window.modGarage.pickFolder('Выберите отдельную папку с модами BeamNG.drive');
+    if (dir) {
+      await onChangePaths({ gameModsDir: dir });
+    }
+  };
+
+  const pickLauncherExe = async () => {
+    const exe = await window.modGarage.pickExeFile('Выберите BeamMP-Launcher.exe');
+    if (exe) {
+      await onChangePaths({ beammpLauncherPath: exe });
+    }
+  };
+
   return (
     <>
       <div>
@@ -252,6 +266,45 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             <span className="field-hint">
               Используется для парсинга стандартных машин и карт из content/vehicles и content/levels
             </span>
+          </div>
+
+          <div className="field-group">
+            <b>Отдельная папка с модами BeamNG.drive</b>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                type="text"
+                className="input dark"
+                style={{ flex: 1 }}
+                value={appSettings.gameModsDir || ''}
+                placeholder="Не указана (если ваши моды лежат в отдельной папке)"
+                readOnly
+              />
+              <button type="button" className="btn btn-secondary" onClick={pickGameModsDir}>
+                <FolderOpen size={16} />
+                Выбрать
+              </button>
+            </div>
+            <span className="field-hint">
+              Все .zip-моды из этой папки появятся в разделе «Из игры BeamNG → Моды из игры»
+            </span>
+          </div>
+
+          <div className="field-group">
+            <b>Лаунчер BeamMP (BeamMP-Launcher.exe)</b>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                type="text"
+                className="input dark"
+                style={{ flex: 1 }}
+                value={appSettings.beammpLauncherPath || ''}
+                placeholder="Определяется автоматически или укажите вручную"
+                readOnly
+              />
+              <button type="button" className="btn btn-secondary" onClick={pickLauncherExe}>
+                <FolderOpen size={16} />
+                Выбрать
+              </button>
+            </div>
           </div>
         </section>
 

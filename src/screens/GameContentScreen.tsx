@@ -3,19 +3,21 @@ import { FolderOpen, RefreshCw, Plus, Check } from 'lucide-react';
 import { LibraryItem } from '../../shared/types';
 import { formatBytes, formatModTypeRu } from '../utils/format';
 
-export type GameContentTab = 'gameMods' | 'vehicles' | 'maps';
+export type GameContentTab = 'gameMods' | 'gameModMaps' | 'vehicles' | 'maps';
 
 interface GameContentScreenProps {
   initialTab?: GameContentTab;
   items: LibraryItem[];
   gameDir: string;
+  gameModsDir: string;
   gameDetected: boolean;
   activeMapPath: string;
   onToggleGameItem: (item: LibraryItem, added: boolean) => Promise<void>;
   onBulkAddGameItems: (items: LibraryItem[], added: boolean) => Promise<void>;
-  onImportGameMod: (item: LibraryItem) => Promise<void>;
+  onImportGameMod: (item: LibraryItem, makeActiveMap?: boolean) => Promise<void>;
   onSelectMap: (map: LibraryItem) => void;
   onPickGameDir: () => Promise<void>;
+  onPickGameModsDir: () => Promise<void>;
   onRescan: () => Promise<void>;
 }
 
@@ -23,6 +25,7 @@ export const GameContentScreen: React.FC<GameContentScreenProps> = ({
   initialTab = 'gameMods',
   items,
   gameDir,
+  gameModsDir,
   gameDetected,
   activeMapPath,
   onToggleGameItem,
@@ -30,6 +33,7 @@ export const GameContentScreen: React.FC<GameContentScreenProps> = ({
   onImportGameMod,
   onSelectMap,
   onPickGameDir,
+  onPickGameModsDir,
   onRescan,
 }) => {
   const [tab, setTab] = useState<GameContentTab>(initialTab);
@@ -44,6 +48,22 @@ export const GameContentScreen: React.FC<GameContentScreenProps> = ({
         .sort((a, b) => a.name.localeCompare(b.name, 'ru')),
     [items]
   );
+
+  const gameModMaps = useMemo(
+    () => gameMods.filter((i) => i.type === 'map'),
+    [gameMods]
+  );
+
+  const filteredGameModMaps = useMemo(() => {
+    const qLower = query.trim().toLowerCase();
+    if (!qLower) return gameModMaps;
+    return gameModMaps.filter(
+      (m) =>
+        m.name.toLowerCase().includes(qLower) ||
+        m.fileName.toLowerCase().includes(qLower) ||
+        m.author.toLowerCase().includes(qLower)
+    );
+  }, [gameModMaps, query]);
 
   const gameVehicles = useMemo(
     () =>
@@ -104,10 +124,10 @@ export const GameContentScreen: React.FC<GameContentScreenProps> = ({
   const allCurrentAdded =
     currentStdList.length > 0 && currentStdList.every((i) => i.addedToServer);
 
-  const handleImportClick = async (mod: LibraryItem) => {
+  const handleImportClick = async (mod: LibraryItem, makeActiveMap = false) => {
     setImportingId(mod.id);
     try {
-      await onImportGameMod(mod);
+      await onImportGameMod(mod, makeActiveMap);
     } finally {
       setImportingId(null);
     }
@@ -120,14 +140,20 @@ export const GameContentScreen: React.FC<GameContentScreenProps> = ({
           <h1 className="page-title">Из игры BeamNG</h1>
           <div className="page-subtitle">
             {gameDetected
-              ? `Папка BeamNG.drive: ${gameDir}`
-              : 'Укажите корневую папку BeamNG.drive, чтобы видеть стандартный контент и моды игры'}
+              ? `Игра: ${gameDir}`
+              : 'Укажите папку BeamNG.drive для стандартных машин и карт'}
+            {gameModsDir ? ` · Папка модов: ${gameModsDir}` : ''}
           </div>
         </div>
 
+        <button type="button" className="btn btn-primary" onClick={onPickGameModsDir}>
+          <FolderOpen size={16} />
+          {gameModsDir ? 'Сменить папку модов' : 'Указать папку модов'}
+        </button>
+
         <button type="button" className="btn btn-secondary" onClick={onPickGameDir}>
           <FolderOpen size={16} />
-          {gameDir ? 'Сменить папку' : 'Выбрать папку игры'}
+          {gameDir ? 'Папка игры' : 'Выбрать папку игры'}
         </button>
 
         <button type="button" className="btn btn-secondary" onClick={onRescan}>
@@ -168,6 +194,13 @@ export const GameContentScreen: React.FC<GameContentScreenProps> = ({
           </button>
           <button
             type="button"
+            className={`pill-btn ${tab === 'gameModMaps' ? 'active' : ''}`}
+            onClick={() => setTab('gameModMaps')}
+          >
+            Модовые карты ({gameModMaps.length})
+          </button>
+          <button
+            type="button"
             className={`pill-btn ${tab === 'vehicles' ? 'active' : ''}`}
             onClick={() => setTab('vehicles')}
           >
@@ -194,7 +227,7 @@ export const GameContentScreen: React.FC<GameContentScreenProps> = ({
             style={{ width: 220 }}
           />
 
-          {tab !== 'gameMods' && currentStdList.length > 0 && (
+          {(tab === 'vehicles' || tab === 'maps') && currentStdList.length > 0 && (
             <button
               type="button"
               className="btn btn-secondary"
@@ -249,10 +282,20 @@ export const GameContentScreen: React.FC<GameContentScreenProps> = ({
                 {q ? 'Моды по запросу не найдены' : 'Моды в папках BeamNG.drive не найдены'}
               </b>
               <div style={{ color: 'var(--text-secondary)', maxWidth: 480 }}>
-                ModGarage автоматически ищет .zip-моды в папке <code>mods/</code> внутри
-                корня BeamNG.drive и в пользовательской папке{' '}
+                ModGarage ищет .zip-моды в указанной вами отдельной папке модов, в{' '}
+                <code>mods/</code> корня BeamNG.drive и в{' '}
                 <code>%LOCALAPPDATA%\BeamNG.drive\&lt;версия&gt;\mods</code>.
               </div>
+              {!q && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={onPickGameModsDir}
+                >
+                  <FolderOpen size={16} />
+                  Указать папку с модами BeamNG
+                </button>
+              )}
             </div>
           ) : (
             <div className="list-stack">
@@ -315,6 +358,120 @@ export const GameContentScreen: React.FC<GameContentScreenProps> = ({
           )}
         </>
       )}
+
+      {/* TAB 1B: Dedicated Modded Maps from separate mods folder / BeamNG mods */}
+      {tab === 'gameModMaps' &&
+        (filteredGameModMaps.length === 0 ? (
+          <div
+            className="card"
+            style={{ alignItems: 'center', padding: 40, textAlign: 'center' }}
+          >
+            <b style={{ fontSize: 16 }}>
+              {q
+                ? 'Модовые карты по запросу не найдены'
+                : 'Модовые карты в папке модов не найдены'}
+            </b>
+            <div style={{ color: 'var(--text-secondary)', maxWidth: 480 }}>
+              Укажите отдельную папку с вашими <code>.zip</code> модами — все архивы с
+              картами (<code>levels/...</code>) появятся здесь и их можно будет добавить на
+              сервер в один клик.
+            </div>
+            {!q && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={onPickGameModsDir}
+              >
+                <FolderOpen size={16} />
+                Указать папку с модами
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="maps-grid">
+            {filteredGameModMaps.map((map) => {
+              const alreadyAdded = Boolean(map.addedToServer);
+              const isActive =
+                Boolean(map.mapPath) &&
+                map.mapPath!.toLowerCase() === activeMapPath.toLowerCase();
+              const busy = importingId === map.id;
+
+              return (
+                <div
+                  key={map.id}
+                  className={`map-card ${isActive ? 'active' : ''}`}
+                >
+                  <div className="map-thumb">
+                    {map.previewDataUrl ? (
+                      <img src={map.previewDataUrl} alt={map.name} />
+                    ) : null}
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: 8,
+                        left: 8,
+                        background: 'rgba(26, 33, 42, 0.86)',
+                        color: 'var(--accent)',
+                        padding: '3px 8px',
+                        borderRadius: 6,
+                        fontSize: 12,
+                        fontWeight: 600,
+                      }}
+                    >
+                      {map.gameModSource || 'Папка модов'}
+                    </span>
+                  </div>
+
+                  <div className="map-card-body">
+                    <div>
+                      <b style={{ fontSize: 16 }}>{map.name}</b>
+                      <div
+                        style={{
+                          color: 'var(--text-secondary)',
+                          marginTop: 2,
+                          fontSize: 13,
+                        }}
+                      >
+                        Модовая карта · {formatBytes(map.sizeBytes)}
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <button
+                        type="button"
+                        className={`btn ${isActive ? 'btn-primary' : 'btn-primary'}`}
+                        style={{ width: '100%' }}
+                        disabled={busy || isActive}
+                        onClick={() => handleImportClick(map, true)}
+                      >
+                        {isActive
+                          ? 'Текущая карта сервера'
+                          : busy
+                          ? 'Копирование...'
+                          : alreadyAdded
+                          ? 'Сделать активной'
+                          : 'Добавить и выбрать картой'}
+                      </button>
+
+                      {!alreadyAdded && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          style={{ width: '100%', minHeight: 38, fontSize: 13 }}
+                          disabled={busy}
+                          onClick={() => handleImportClick(map, false)}
+                        >
+                          <Plus size={15} />
+                          Только добавить в библиотеку
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ))}
 
       {/* TAB 2: Standard vehicles from content/vehicles */}
       {tab === 'vehicles' &&

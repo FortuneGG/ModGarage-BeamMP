@@ -102,7 +102,8 @@ function annotateConflicts(items: LibraryItem[]): LibraryItem[] {
 export function loadLibrary(
   serverDir: string,
   gameDir: string,
-  resourceFolder = 'Resources'
+  resourceFolder = 'Resources',
+  gameModsDir?: string
 ): {
   items: LibraryItem[];
   gameDetected: boolean;
@@ -182,7 +183,7 @@ export function loadLibrary(
 
   // Scan BeamNG.drive game root for standard maps, standard vehicles, and game mods
   const { standardMaps, standardVehicles, gameMods, detected } =
-    scanBeamNGGameRoot(gameDir);
+    scanBeamNGGameRoot(gameDir, gameModsDir);
 
   const serverFileNames = new Set(
     customItems.map((c) => c.fileName.toLowerCase())

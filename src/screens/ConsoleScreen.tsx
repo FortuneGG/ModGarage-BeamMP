@@ -17,6 +17,7 @@ interface ConsoleScreenProps {
   onKickPlayer: (name: string) => Promise<void>;
   onCheckPort: () => Promise<void>;
   onCopyAddress: () => Promise<void>;
+  onLaunchBeamMP: () => Promise<void>;
 }
 
 export const ConsoleScreen: React.FC<ConsoleScreenProps> = ({
@@ -30,6 +31,7 @@ export const ConsoleScreen: React.FC<ConsoleScreenProps> = ({
   onKickPlayer,
   onCheckPort,
   onCopyAddress,
+  onLaunchBeamMP,
 }) => {
   const [command, setCommand] = useState('');
   const [now, setNow] = useState(Date.now());
@@ -136,6 +138,14 @@ export const ConsoleScreen: React.FC<ConsoleScreenProps> = ({
           onClick={onCopyAddress}
         >
           Скопировать адрес для друзей
+        </button>
+
+        <button
+          type="button"
+          className="btn btn-outline-accent"
+          onClick={onLaunchBeamMP}
+        >
+          Запустить BeamMP
         </button>
       </div>
 

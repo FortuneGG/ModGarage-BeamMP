@@ -1,4 +1,5 @@
 import React from 'react';
+import { Rocket } from 'lucide-react';
 import { ServerConfig, ServerRuntimeState } from '../../shared/types';
 
 export type ScreenId =
@@ -6,7 +7,9 @@ export type ScreenId =
   | 'maps'
   | 'mods'
   | 'add'
+  | 'catalog'
   | 'game'
+  | 'sync'
   | 'settings'
   | 'console'
   | 'pack';
@@ -23,6 +26,7 @@ interface SidebarProps {
   serverConfig: ServerConfig;
   runtime: ServerRuntimeState;
   activeMapName: string;
+  onLaunchBeamMP: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -32,6 +36,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   serverConfig,
   runtime,
   activeMapName,
+  onLaunchBeamMP,
 }) => {
   const statusColor =
     runtime.status === 'running'
@@ -93,6 +98,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <span className="nav-badge">+</span>
       </button>
 
+      <button
+        type="button"
+        className={`nav-item ${activeScreen === 'catalog' ? 'active' : ''}`}
+        onClick={() => onNavigate('catalog')}
+      >
+        <span>Скачать моды</span>
+        <span className="nav-badge">↓</span>
+      </button>
+
       <div className="nav-section-label">Корень игры</div>
 
       <button
@@ -105,6 +119,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </button>
 
       <div className="nav-section-label">Управление</div>
+
+      <button
+        type="button"
+        className={`nav-item ${activeScreen === 'sync' ? 'active' : ''}`}
+        onClick={() => onNavigate('sync')}
+      >
+        <span>Синхронизация</span>
+      </button>
 
       <button
         type="button"
@@ -122,8 +144,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <span>Запуск и консоль</span>
       </button>
 
+      <button
+        type="button"
+        className="btn btn-primary"
+        style={{ marginTop: 'auto', width: '100%' }}
+        onClick={onLaunchBeamMP}
+      >
+        <Rocket size={16} />
+        Запустить BeamMP
+      </button>
+
       <div
         className="sidebar-status-card"
+        style={{ marginTop: 8 }}
         onClick={() => onNavigate('console')}
         role="button"
         tabIndex={0}

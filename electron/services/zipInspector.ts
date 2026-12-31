@@ -29,7 +29,7 @@ export function initInspectorCache(cacheDir: string): void {
   if (cacheFilePath) return;
   try {
     fs.mkdirSync(cacheDir, { recursive: true });
-    cacheFilePath = path.join(cacheDir, 'zip-inspect-cache-v2.json');
+    cacheFilePath = path.join(cacheDir, 'zip-inspect-cache-v3.json');
     if (fs.existsSync(cacheFilePath)) {
       const parsed = JSON.parse(fs.readFileSync(cacheFilePath, 'utf-8')) as Record<
         string,
@@ -150,10 +150,12 @@ export function inspectZipArchive(filePath: string): InspectedArchive {
         modInfoEntry = entry;
       }
 
-      const levelMatch = norm.match(/^levels\/([^/]+)\/(.+)$/i);
+      const levelMatch = norm.match(/(?:^|\/)levels\/([^/]+)\/(.+)$/i);
       if (levelMatch) {
         const levelFolder = levelMatch[1];
-        levelFolders.add(levelFolder);
+        if (levelFolder.toLowerCase() !== 'common') {
+          levelFolders.add(levelFolder);
+        }
         const rest = levelMatch[2].toLowerCase();
         if (rest === 'info.json' && !entry.isDirectory && !levelInfoEntry) {
           levelInfoEntry = entry;
@@ -172,7 +174,7 @@ export function inspectZipArchive(filePath: string): InspectedArchive {
         }
       }
 
-      const vehicleMatch = norm.match(/^vehicles\/([^/]+)\/(.+)$/i);
+      const vehicleMatch = norm.match(/(?:^|\/)vehicles\/([^/]+)\/(.+)$/i);
       if (vehicleMatch) {
         const vehFolder = vehicleMatch[1];
         if (vehFolder.toLowerCase() !== 'common') {
@@ -436,7 +438,10 @@ function detectBeamNGUserModsDirs(): Array<{ dir: string; label: string }> {
   return found;
 }
 
-export function scanBeamNGGameRoot(gameDir: string): {
+export function scanBeamNGGameRoot(
+  gameDir: string,
+  customModsDir?: string
+): {
   standardMaps: LibraryItem[];
   standardVehicles: LibraryItem[];
   gameMods: LibraryItem[];
@@ -446,6 +451,39 @@ export function scanBeamNGGameRoot(gameDir: string): {
   const standardVehicles: LibraryItem[] = [];
   const gameMods: LibraryItem[] = [];
   const seenModPaths = new Set<string>();
+
+  // 0. Scan user-specified separate BeamNG mods folder first (if configured)
+  if (customModsDir && fs.existsSync(customModsDir)) {
+    for (const zipPath of collectZipFilesRecursive(customModsDir)) {
+      const lower = zipPath.toLowerCase();
+      if (seenModPaths.has(lower)) continue;
+      seenModPaths.add(lower);
+      try {
+        const info = inspectZipArchive(zipPath);
+        const fileName = path.basename(zipPath);
+        gameMods.push({
+          id: `gmod-custom-${fileName.toLowerCase()}`,
+          fileName,
+          filePath: zipPath,
+          name: info.name,
+          type: info.type,
+          version: info.version,
+          author: info.author,
+          sizeBytes: info.sizeBytes,
+          previewDataUrl: info.previewDataUrl,
+          isStandard: false,
+          isGameMod: true,
+          gameModSource: 'Папка модов',
+          mapPath: info.mapPath,
+          internalKeys: info.internalKeys,
+          enabledOnServer: false,
+          addedAt: 0,
+        });
+      } catch {
+        // skip corrupted zip
+      }
+    }
+  }
 
   if (gameDir && fs.existsSync(gameDir)) {
     const levelsDir = path.join(gameDir, 'content', 'levels');

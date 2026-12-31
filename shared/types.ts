@@ -51,8 +51,98 @@ export interface ServerConfig {
 export interface AppSettings {
   serverDir: string;
   gameDir: string;
+  gameModsDir?: string;
+  beammpLauncherPath?: string;
   setupCompleted: boolean;
   lastPublicIp?: string;
+  modSites?: ModCatalogSite[];
+}
+
+export interface ModCatalogSite {
+  id: string;
+  name: string;
+  baseUrl: string;
+  carsUrl?: string;
+  mapsUrl?: string;
+  isDefault?: boolean;
+}
+
+export interface RemoteModItem {
+  id: string;
+  siteId: string;
+  title: string;
+  url: string;
+  imageUrl?: string;
+  category?: string;
+  date?: string;
+  type: ModType;
+}
+
+export interface RemoteDownloadLink {
+  label: string;
+  url: string;
+  isDirectZip: boolean;
+}
+
+export interface RemoteModDetails {
+  title: string;
+  description: string;
+  imageUrl?: string;
+  downloadLinks: RemoteDownloadLink[];
+}
+
+export interface RemoteDownloadProgress {
+  fileName: string;
+  percent: number;
+  status: 'downloading' | 'importing' | 'done' | 'error';
+  error?: string;
+  importedName?: string;
+}
+
+export interface SyncManifestFile {
+  fileName: string;
+  sizeBytes: number;
+  sha256: string;
+}
+
+export interface SyncManifest {
+  serverName: string;
+  beammpPort: number;
+  map: string;
+  generatedAt: number;
+  files: SyncManifestFile[];
+}
+
+export interface SyncServerStatus {
+  running: boolean;
+  port: number;
+  shareUrl: string;
+  localUrl: string;
+  filesCount: number;
+  totalBytes: number;
+  lastError?: string;
+}
+
+export interface SyncCheckResult {
+  serverName: string;
+  beammpPort: number;
+  targetDir: string;
+  totalFiles: number;
+  alreadyHaveCount: number;
+  missingFiles: SyncManifestFile[];
+  missingBytes: number;
+}
+
+export interface SyncDownloadProgress {
+  status: 'idle' | 'checking' | 'downloading' | 'done' | 'error';
+  currentFile?: string;
+  completedFiles: number;
+  totalFiles: number;
+  downloadedBytes: number;
+  totalBytes: number;
+  speedBytesPerSec: number;
+  percent: number;
+  error?: string;
 }
 
 export interface UploadQueueItem {

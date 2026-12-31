@@ -18,6 +18,8 @@ import { SettingsScreen } from './screens/SettingsScreen';
 import { ConsoleScreen } from './screens/ConsoleScreen';
 import { ModPackScreen } from './screens/ModPackScreen';
 import { GameContentScreen, GameContentTab } from './screens/GameContentScreen';
+import { WebCatalogScreen } from './screens/WebCatalogScreen';
+import { ModSyncScreen } from './screens/ModSyncScreen';
 
 const EMPTY_CONFIG: ServerConfig = {
   Name: 'Мой сервер BeamMP',
@@ -270,22 +272,47 @@ export const App: React.FC = () => {
     );
   };
 
-  const handleImportGameMod = async (mod: LibraryItem) => {
+  const handleImportGameMod = async (mod: LibraryItem, makeActiveMap = false) => {
     try {
-      const imported = await window.modGarage.importZip(mod.filePath);
+      // If already in server library and user clicked "Сделать активной"
+      const existing = items.find(
+        (i) =>
+          !i.isStandard &&
+          !i.isGameMod &&
+          i.fileName.toLowerCase() === mod.fileName.toLowerCase()
+      );
+      const target = existing || (await window.modGarage.importZip(mod.filePath));
+
       setStagedEnabledIds((prev) => {
         const next = new Set(prev);
-        next.add(imported.id);
+        if (makeActiveMap && target.type === 'map') {
+          for (const it of items) {
+            if (it.type === 'map' && !it.isStandard && !it.isGameMod) {
+              next.delete(it.id);
+            }
+          }
+        }
+        next.add(target.id);
         return next;
       });
-      setItems((prev) => [
-        ...prev.map((i) =>
-          i.id === mod.id ? { ...i, addedToServer: true } : i
-        ),
-        imported,
-      ]);
+
+      if (makeActiveMap && target.mapPath) {
+        setDraftConfig((prev) => ({ ...prev, Map: target.mapPath! }));
+      }
+
+      if (!existing) {
+        setItems((prev) => [
+          ...prev.map((i) =>
+            i.id === mod.id ? { ...i, addedToServer: true } : i
+          ),
+          target,
+        ]);
+      }
+
       notify(
-        `«${imported.name}» скопирован в библиотеку сервера (нажмите «Применить на сервер»)`,
+        makeActiveMap
+          ? `Карта «${target.name}» добавлена и выбрана активной (нажмите «Применить на сервер»)`
+          : `«${target.name}» скопирован в библиотеку сервера (нажмите «Применить на сервер»)`,
         'success'
       );
     } catch (err) {
@@ -300,6 +327,13 @@ export const App: React.FC = () => {
     const dir = await window.modGarage.pickFolder('Выберите корневую папку BeamNG.drive');
     if (dir) {
       await handleChangePaths({ gameDir: dir });
+    }
+  };
+
+  const handlePickGameModsDir = async () => {
+    const dir = await window.modGarage.pickFolder('Выберите отдельную папку с модами BeamNG.drive');
+    if (dir) {
+      await handleChangePaths({ gameModsDir: dir });
     }
   };
 
@@ -406,6 +440,19 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleLaunchBeamMP = async () => {
+    const res = await window.modGarage.launchBeamMP();
+    if (res.canceled) return;
+    if (res.ok) {
+      notify('BeamMP запускается!', 'success');
+      if (res.exePath && res.exePath !== appSettings.beammpLauncherPath) {
+        setAppSettings((prev) => ({ ...prev, beammpLauncherPath: res.exePath }));
+      }
+    } else {
+      notify(res.error || 'Не удалось запустить BeamMP', 'error');
+    }
+  };
+
   const handleCheckPort = async () => {
     const res = await window.modGarage.checkPort(appliedConfig.Port);
     setPreCheck((prev) =>
@@ -460,6 +507,7 @@ export const App: React.FC = () => {
         serverConfig={draftConfig}
         runtime={runtime}
         activeMapName={activeMapName}
+        onLaunchBeamMP={handleLaunchBeamMP}
       />
 
       <main className="main-area">
@@ -508,6 +556,10 @@ export const App: React.FC = () => {
                 setGameTab('maps');
                 setScreen('game');
               }}
+              onGoGameModMaps={() => {
+                setGameTab('gameModMaps');
+                setScreen('game');
+              }}
             />
           )}
 
@@ -517,6 +569,7 @@ export const App: React.FC = () => {
               initialTab={gameTab}
               items={items}
               gameDir={appSettings.gameDir}
+              gameModsDir={appSettings.gameModsDir || ''}
               gameDetected={gameDetected}
               activeMapPath={draftConfig.Map}
               onToggleGameItem={handleToggleGameItem}
@@ -524,6 +577,7 @@ export const App: React.FC = () => {
               onImportGameMod={handleImportGameMod}
               onSelectMap={handleSelectMap}
               onPickGameDir={handlePickGameDir}
+              onPickGameModsDir={handlePickGameModsDir}
               onRescan={refreshAll}
             />
           )}
@@ -532,6 +586,26 @@ export const App: React.FC = () => {
             <AddFilesScreen
               onImported={handleImported}
               onNotify={notify}
+            />
+          )}
+
+          {screen === 'catalog' && (
+            <WebCatalogScreen
+              onModAutoImported={async (name) => {
+                notify(
+                  `Мод «${name}» скачан и добавлен в библиотеку сервера!`,
+                  'success'
+                );
+                await refreshAll();
+              }}
+              onNotify={notify}
+            />
+          )}
+
+          {screen === 'sync' && (
+            <ModSyncScreen
+              onNotify={notify}
+              onLaunchBeamMP={handleLaunchBeamMP}
             />
           )}
 
@@ -580,6 +654,7 @@ export const App: React.FC = () => {
               }}
               onCheckPort={handleCheckPort}
               onCopyAddress={handleCopyAddress}
+              onLaunchBeamMP={handleLaunchBeamMP}
             />
           )}
 

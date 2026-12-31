@@ -11,6 +11,7 @@ interface MapsScreenProps {
   onRemoveGameMap: (map: LibraryItem) => Promise<void>;
   onGoAdd: () => void;
   onGoGameMaps: () => void;
+  onGoGameModMaps: () => void;
 }
 
 export const MapsScreen: React.FC<MapsScreenProps> = ({
@@ -21,6 +22,7 @@ export const MapsScreen: React.FC<MapsScreenProps> = ({
   onRemoveGameMap,
   onGoAdd,
   onGoGameMaps,
+  onGoGameModMaps,
 }) => {
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
@@ -159,9 +161,17 @@ export const MapsScreen: React.FC<MapsScreenProps> = ({
         <button
           type="button"
           className="btn btn-secondary"
+          onClick={onGoGameModMaps}
+        >
+          Модовые карты из папки модов
+        </button>
+
+        <button
+          type="button"
+          className="btn btn-secondary"
           onClick={onGoGameMaps}
         >
-          Добавить из корня игры
+          Стандартные из игры
         </button>
 
         <button type="button" className="btn btn-primary" onClick={onGoAdd}>
