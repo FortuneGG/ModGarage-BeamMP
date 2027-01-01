@@ -348,7 +348,33 @@ const STANDARD_MAP_TITLES: Record<string, string> = {
   cliff: 'Cliff',
   derby: 'Derby Arenas',
   driver_training: 'ETK Driver Experience Center',
+  glow_city: 'Glow City',
+  showroom_v2: 'Showroom',
+  template: 'Template',
 };
+
+// Official vanilla BeamNG.drive vehicle/prop slugs in content/vehicles/
+// Any other .zip placed inside content/vehicles/ is a user-installed MOD and must be uploaded to Resources/Client!
+const VANILLA_VEHICLE_SLUGS = new Set([
+  'autobello', 'atv', 'ball', 'barrels', 'barstow', 'bastion', 'blockwall',
+  'bluebuck', 'bolide', 'bollard', 'boxutility', 'boxutility_large', 'burnside',
+  'bx', 'cannon', 'caravan', 'cardboard_box', 'cargotrailer', 'chair', 'christmas_tree',
+  'citybus', 'common', 'cones', 'containertrailer', 'couch', 'covet', 'crowbar',
+  'delineator', 'dolly', 'dryvan', 'dumptruck', 'etk800', 'etkc', 'etki',
+  'flail', 'flatbed', 'flipramp', 'frameless_dump', 'fridge', 'fullsize',
+  'gate', 'haybale', 'hopper', 'inflated_mat', 'kickplate', 'lansdale',
+  'large_angletester', 'large_bridge', 'large_cannon', 'large_crusher',
+  'large_hamster_wheel', 'large_roller', 'large_spinner', 'large_tilt',
+  'legran', 'log_trailer', 'mattress', 'md_series', 'metal_box', 'metal_ramp',
+  'midsize', 'miramar', 'moonhawk', 'nine', 'pessima', 'piano', 'pickup',
+  'pigeon', 'racetruck', 'roadsigns', 'roamer', 'rockbouncer', 'rocks',
+  'rollover', 'sawhorse', 'sbr', 'scintilla', 'semi', 'shipping_container',
+  'sp_dunebuggy', 'sp_rockbouncer', 'spikestrip', 'stambecco', 'steel_coil',
+  'streetlight', 'sunburst', 'sunburst2', 'suspensionbridge', 'tanker',
+  'testroller', 'tiltdeck', 'tirestacks', 'tirewall', 'trafficbarrel',
+  'trampoline', 'tsfb', 'tube', 'tv', 'unicycle', 'us_semi', 'utv', 'van',
+  'vivace', 'wall', 'weightpad', 'wendover', 'wigeon', 'woodcrate', 'woodplanks',
+]);
 
 export function getBuiltinFallbackMaps(): LibraryItem[] {
   const defaults = [
@@ -527,22 +553,46 @@ export function scanBeamNGGameRoot(
         const slug = path.basename(fileName, '.zip').toLowerCase();
         try {
           const info = inspectZipArchive(fullPath);
-          standardMaps.push({
-            id: `std-map-${slug}`,
-            fileName,
-            filePath: fullPath,
-            name: STANDARD_MAP_TITLES[slug] || info.name || humanizeSlug(slug),
-            type: 'map',
-            version: 'Стандартная',
-            author: 'BeamNG',
-            sizeBytes: info.sizeBytes,
-            previewDataUrl: info.previewDataUrl,
-            isStandard: true,
-            mapPath: info.mapPath || `/levels/${slug}/info.json`,
-            internalKeys: [`levels/${slug}`],
-            enabledOnServer: false,
-            addedAt: 0,
-          });
+          const isVanillaMap = slug in STANDARD_MAP_TITLES;
+          if (isVanillaMap) {
+            standardMaps.push({
+              id: `std-map-${slug}`,
+              fileName,
+              filePath: fullPath,
+              name: STANDARD_MAP_TITLES[slug] || info.name || humanizeSlug(slug),
+              type: 'map',
+              version: 'Стандартная',
+              author: 'BeamNG',
+              sizeBytes: info.sizeBytes,
+              previewDataUrl: info.previewDataUrl,
+              isStandard: true,
+              mapPath: info.mapPath || `/levels/${slug}/info.json`,
+              internalKeys: [`levels/${slug}`],
+              enabledOnServer: false,
+              addedAt: 0,
+            });
+          } else {
+            // Non-vanilla map placed in content/levels/ is a MOD map that must be copied to Resources/Client!
+            seenModPaths.add(fullPath.toLowerCase());
+            gameMods.push({
+              id: `gmod-levels-${fileName.toLowerCase()}`,
+              fileName,
+              filePath: fullPath,
+              name: info.name || humanizeSlug(slug),
+              type: 'map',
+              version: info.version,
+              author: info.author,
+              sizeBytes: info.sizeBytes,
+              previewDataUrl: info.previewDataUrl,
+              isStandard: false,
+              isGameMod: true,
+              gameModSource: 'Корень игры (content/levels)',
+              mapPath: info.mapPath || `/levels/${slug}/info.json`,
+              internalKeys: info.internalKeys,
+              enabledOnServer: false,
+              addedAt: 0,
+            });
+          }
         } catch {
           // skip unreadable
         }
@@ -561,21 +611,44 @@ export function scanBeamNGGameRoot(
         const slug = path.basename(fileName, '.zip').toLowerCase();
         try {
           const info = inspectZipArchive(fullPath);
-          standardVehicles.push({
-            id: `std-veh-${slug}`,
-            fileName,
-            filePath: fullPath,
-            name: info.name || humanizeSlug(slug),
-            type: 'vehicle',
-            version: 'Стандартная',
-            author: 'BeamNG',
-            sizeBytes: info.sizeBytes,
-            previewDataUrl: info.previewDataUrl,
-            isStandard: true,
-            internalKeys: [`vehicles/${slug}`],
-            enabledOnServer: false,
-            addedAt: 0,
-          });
+          const isVanillaCar = VANILLA_VEHICLE_SLUGS.has(slug);
+          if (isVanillaCar) {
+            standardVehicles.push({
+              id: `std-veh-${slug}`,
+              fileName,
+              filePath: fullPath,
+              name: info.name || humanizeSlug(slug),
+              type: 'vehicle',
+              version: 'Стандартная',
+              author: 'BeamNG',
+              sizeBytes: info.sizeBytes,
+              previewDataUrl: info.previewDataUrl,
+              isStandard: true,
+              internalKeys: [`vehicles/${slug}`],
+              enabledOnServer: false,
+              addedAt: 0,
+            });
+          } else {
+            // Non-vanilla car placed in content/vehicles/ is a MOD vehicle that must be copied to Resources/Client!
+            seenModPaths.add(fullPath.toLowerCase());
+            gameMods.push({
+              id: `gmod-vehicles-${fileName.toLowerCase()}`,
+              fileName,
+              filePath: fullPath,
+              name: info.name || humanizeSlug(slug),
+              type: 'vehicle',
+              version: info.version,
+              author: info.author,
+              sizeBytes: info.sizeBytes,
+              previewDataUrl: info.previewDataUrl,
+              isStandard: false,
+              isGameMod: true,
+              gameModSource: 'Корень игры (content/vehicles)',
+              internalKeys: info.internalKeys,
+              enabledOnServer: false,
+              addedAt: 0,
+            });
+          }
         } catch {
           // skip unreadable
         }

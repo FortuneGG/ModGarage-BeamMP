@@ -837,17 +837,19 @@ ipcMain.handle('sync:stopHost', async () => {
   return { ok: true, status };
 });
 
-ipcMain.handle('sync:getDefaultClientDir', () =>
-  detectBeamMPMultiplayerModsDir()
-);
+ipcMain.handle('sync:getDefaultClientDir', () => {
+  const settings = readAppSettings();
+  return detectBeamMPMultiplayerModsDir(settings.beammpLauncherPath);
+});
 
 ipcMain.handle(
   'sync:checkClient',
   async (_event, hostUrl: string, targetDir: string) => {
+    const settings = readAppSettings();
     try {
       const result = await checkRemoteSync(
         hostUrl,
-        targetDir || detectBeamMPMultiplayerModsDir()
+        targetDir || detectBeamMPMultiplayerModsDir(settings.beammpLauncherPath)
       );
       return { ok: true, result };
     } catch (err) {

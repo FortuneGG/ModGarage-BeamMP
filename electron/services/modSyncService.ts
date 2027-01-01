@@ -63,49 +63,45 @@ function getLocalLanIp(): string {
   return '127.0.0.1';
 }
 
-export function detectBeamMPMultiplayerModsDir(): string {
-  // 1. Prefer BeamMP-Launcher's real mod cache (%APPDATA%\BeamMP-Launcher\Resources)
-  // BeamMP Launcher checks this folder using <name>-<sha256_first8>.zip!
+export function detectBeamMPMultiplayerModsDir(
+  beammpLauncherPath?: string
+): string {
+  const candidates: string[] = [];
+
+  // 1. If user configured a custom BeamMP-Launcher.exe path, prefer its Resources folder first
+  if (beammpLauncherPath) {
+    const customDir = path.dirname(beammpLauncherPath);
+    if (fs.existsSync(customDir)) {
+      candidates.push(customDir);
+    }
+  }
+
+  // 2. Standard %APPDATA%\BeamMP-Launcher\Resources
   const appData =
     process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
-  const launcherDir = path.join(appData, 'BeamMP-Launcher');
-  const launcherCfg = path.join(launcherDir, 'Launcher.cfg');
+  candidates.push(path.join(appData, 'BeamMP-Launcher'));
 
-  if (fs.existsSync(launcherCfg)) {
-    try {
-      const cfg = JSON.parse(fs.readFileSync(launcherCfg, 'utf-8')) as {
-        CachingDirectory?: string;
-      };
-      if (cfg.CachingDirectory) {
-        return path.resolve(launcherDir, cfg.CachingDirectory);
+  for (const launcherDir of candidates) {
+    const launcherCfg = path.join(launcherDir, 'Launcher.cfg');
+    if (fs.existsSync(launcherCfg)) {
+      try {
+        const cfg = JSON.parse(fs.readFileSync(launcherCfg, 'utf-8')) as {
+          CachingDirectory?: string;
+        };
+        if (cfg.CachingDirectory) {
+          return path.resolve(launcherDir, cfg.CachingDirectory);
+        }
+      } catch {
+        // ignore invalid JSON
       }
-    } catch {
-      // ignore invalid JSON
+    }
+    if (fs.existsSync(launcherDir)) {
+      return path.join(launcherDir, 'Resources');
     }
   }
 
-  const defaultResources = path.join(launcherDir, 'Resources');
-  if (fs.existsSync(launcherDir)) {
-    return defaultResources;
-  }
-
-  // 2. Fallback: read %LOCALAPPDATA%\BeamNG\BeamNG.drive.ini for userFolder
-  const localAppData =
-    process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-  const iniPath = path.join(localAppData, 'BeamNG', 'BeamNG.drive.ini');
-  if (fs.existsSync(iniPath)) {
-    try {
-      const ini = fs.readFileSync(iniPath, 'utf-8');
-      const m = ini.match(/^\s*userFolder\s*=\s*(.+)$/im);
-      if (m && m[1].trim()) {
-        return path.join(m[1].trim(), 'current', 'mods', 'multiplayer');
-      }
-    } catch {
-      // ignore
-    }
-  }
-
-  return defaultResources;
+  // 3. Default fallback: %APPDATA%\BeamMP-Launcher\Resources
+  return path.join(appData, 'BeamMP-Launcher', 'Resources');
 }
 
 /**
