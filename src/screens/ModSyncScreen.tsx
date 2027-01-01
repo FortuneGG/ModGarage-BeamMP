@@ -181,7 +181,7 @@ export const ModSyncScreen: React.FC<ModSyncScreenProps> = ({
       <div>
         <h1 className="page-title">Быстрая синхронизация модов</h1>
         <div className="page-subtitle">
-          Многопоточная докачка только недостающих .zip прямо в mods/multiplayer — без медленной загрузки через BeamMP
+          Многопоточная докачка только недостающих .zip прямо в кэш BeamMP-Launcher (Resources) — без медленной загрузки при входе
         </div>
       </div>
 
@@ -355,7 +355,7 @@ export const ModSyncScreen: React.FC<ModSyncScreenProps> = ({
             </div>
 
             <div className="field-group">
-              <b>Папка сохранения (mods/multiplayer)</b>
+              <b>Папка кэша BeamMP-Launcher (Resources)</b>
               <div style={{ display: 'flex', gap: 8 }}>
                 <input
                   type="text"
@@ -374,7 +374,7 @@ export const ModSyncScreen: React.FC<ModSyncScreenProps> = ({
                 </button>
               </div>
               <span className="field-hint">
-                Когда файлы лежат здесь с точным совпадением хэшей, BeamMP пропускает их скачивание при входе.
+                ModGarage сохраняет файлы в формате кэша BeamMP (<code>имя-хэш.zip</code> + <code>mods.json</code>), поэтому BeamMP мгновенно распознаёт их и не качает заново.
               </span>
             </div>
           </form>

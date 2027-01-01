@@ -403,8 +403,36 @@ function collectZipFilesRecursive(dir: string, maxDepth = 3, depth = 0): string[
   return results;
 }
 
+function readBeamNGDriveIni(): { installPath?: string; userFolder?: string } {
+  const localAppData =
+    process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+  const iniPath = path.join(localAppData, 'BeamNG', 'BeamNG.drive.ini');
+  if (!fs.existsSync(iniPath)) return {};
+  try {
+    const content = fs.readFileSync(iniPath, 'utf-8');
+    const installMatch = content.match(/^\s*installPath\s*=\s*(.+)$/im);
+    const userMatch = content.match(/^\s*userFolder\s*=\s*(.+)$/im);
+    return {
+      installPath: installMatch ? installMatch[1].trim().replace(/[\\/]+$/, '') : undefined,
+      userFolder: userMatch ? userMatch[1].trim().replace(/[\\/]+$/, '') : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
 function detectBeamNGUserModsDirs(): Array<{ dir: string; label: string }> {
   const found: Array<{ dir: string; label: string }> = [];
+
+  // 1. Official BeamNG.drive.ini userFolder (works for BeamNG 0.35–0.41+ and custom paths)
+  const ini = readBeamNGDriveIni();
+  if (ini.userFolder) {
+    const currentMods = path.join(ini.userFolder, 'current', 'mods');
+    if (fs.existsSync(currentMods)) {
+      found.push({ dir: currentMods, label: 'BeamNG (current/mods)' });
+    }
+  }
+
   const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
   const beamUserRoot = path.join(localAppData, 'BeamNG.drive');
 
@@ -633,6 +661,10 @@ export function scanBeamNGGameRoot(
 }
 
 export function detectDefaultGameDir(): string {
+  const ini = readBeamNGDriveIni();
+  if (ini.installPath && fs.existsSync(path.join(ini.installPath, 'content', 'levels'))) {
+    return ini.installPath;
+  }
   const candidates = [
     'C:\\Program Files (x86)\\Steam\\steamapps\\common\\BeamNG.drive',
     'C:\\Program Files\\Steam\\steamapps\\common\\BeamNG.drive',

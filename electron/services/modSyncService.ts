@@ -64,25 +64,89 @@ function getLocalLanIp(): string {
 }
 
 export function detectBeamMPMultiplayerModsDir(): string {
+  // 1. Prefer BeamMP-Launcher's real mod cache (%APPDATA%\BeamMP-Launcher\Resources)
+  // BeamMP Launcher checks this folder using <name>-<sha256_first8>.zip!
+  const appData =
+    process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
+  const launcherDir = path.join(appData, 'BeamMP-Launcher');
+  const launcherCfg = path.join(launcherDir, 'Launcher.cfg');
+
+  if (fs.existsSync(launcherCfg)) {
+    try {
+      const cfg = JSON.parse(fs.readFileSync(launcherCfg, 'utf-8')) as {
+        CachingDirectory?: string;
+      };
+      if (cfg.CachingDirectory) {
+        return path.resolve(launcherDir, cfg.CachingDirectory);
+      }
+    } catch {
+      // ignore invalid JSON
+    }
+  }
+
+  const defaultResources = path.join(launcherDir, 'Resources');
+  if (fs.existsSync(launcherDir)) {
+    return defaultResources;
+  }
+
+  // 2. Fallback: read %LOCALAPPDATA%\BeamNG\BeamNG.drive.ini for userFolder
   const localAppData =
     process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-  const beamRoot = path.join(localAppData, 'BeamNG.drive');
-  if (fs.existsSync(beamRoot)) {
+  const iniPath = path.join(localAppData, 'BeamNG', 'BeamNG.drive.ini');
+  if (fs.existsSync(iniPath)) {
     try {
-      const versions = fs
-        .readdirSync(beamRoot, { withFileTypes: true })
-        .filter((d) => d.isDirectory() && /^\d+\.\d+/.test(d.name))
-        .map((d) => d.name)
-        .sort()
-        .reverse();
-      if (versions.length > 0) {
-        return path.join(beamRoot, versions[0], 'mods', 'multiplayer');
+      const ini = fs.readFileSync(iniPath, 'utf-8');
+      const m = ini.match(/^\s*userFolder\s*=\s*(.+)$/im);
+      if (m && m[1].trim()) {
+        return path.join(m[1].trim(), 'current', 'mods', 'multiplayer');
       }
     } catch {
       // ignore
     }
   }
-  return path.join(beamRoot, '0.34', 'mods', 'multiplayer');
+
+  return defaultResources;
+}
+
+/**
+ * BeamMP-Launcher caches mods as "<baseName>-<first8_of_sha256>.zip" inside its Resources folder.
+ */
+function getBeamMPCachedFileName(fileName: string, sha256: string): string {
+  const safeName = path.basename(fileName);
+  const ext = path.extname(safeName) || '.zip';
+  const base = safeName.slice(0, safeName.length - ext.length);
+  const shortHash = (sha256 || '').slice(0, 8).toLowerCase();
+  return shortHash ? `${base}-${shortHash}${ext}` : safeName;
+}
+
+function isBeamMPLauncherCacheDir(targetDir: string): boolean {
+  const norm = targetDir.replace(/\\/g, '/').toLowerCase();
+  return norm.includes('beammp-launcher') || norm.endsWith('/resources');
+}
+
+function updateBeamMPLauncherModsJson(
+  targetDir: string,
+  originalFileName: string,
+  cachedFileName: string
+): void {
+  if (!isBeamMPLauncherCacheDir(targetDir)) return;
+  const modsJsonPath = path.join(targetDir, 'mods.json');
+  let data: Record<string, number> = {};
+  if (fs.existsSync(modsJsonPath)) {
+    try {
+      data = JSON.parse(fs.readFileSync(modsJsonPath, 'utf-8'));
+    } catch {
+      data = {};
+    }
+  }
+  const now = Date.now();
+  data[cachedFileName] = now;
+  data[originalFileName] = now;
+  try {
+    fs.writeFileSync(modsJsonPath, JSON.stringify(data), 'utf-8');
+  } catch {
+    // ignore
+  }
 }
 
 export class ModSyncHostServer {
@@ -335,21 +399,30 @@ export async function checkRemoteSync(
   const missingFiles: SyncManifestFile[] = [];
   let alreadyHaveCount = 0;
 
+  const useBeamMPCacheNaming = isBeamMPLauncherCacheDir(targetDir);
+
   for (const remoteFile of manifest.files) {
-    const localPath = path.join(targetDir, path.basename(remoteFile.fileName));
+    const safeName = path.basename(remoteFile.fileName);
+    const cachedName = getBeamMPCachedFileName(safeName, remoteFile.sha256);
+    const candidatePaths = useBeamMPCacheNaming
+      ? [path.join(targetDir, cachedName), path.join(targetDir, safeName)]
+      : [path.join(targetDir, safeName)];
+
     let matches = false;
 
-    if (fs.existsSync(localPath)) {
+    for (const localPath of candidatePaths) {
+      if (!fs.existsSync(localPath)) continue;
       try {
         const stat = fs.statSync(localPath);
         if (stat.size === remoteFile.sizeBytes) {
           const localHash = await computeFileSha256(localPath);
           if (localHash === remoteFile.sha256) {
             matches = true;
+            break;
           }
         }
       } catch {
-        matches = false;
+        // try next candidate
       }
     }
 
@@ -432,8 +505,12 @@ export async function downloadMissingMods(params: {
       const idx = cursor++;
       const file = files[idx];
       const safeName = path.basename(file.fileName);
-      const partPath = path.join(targetDir, `${safeName}.part`);
-      const finalPath = path.join(targetDir, safeName);
+      const useCacheNaming = isBeamMPLauncherCacheDir(targetDir);
+      const targetFileName = useCacheNaming
+        ? getBeamMPCachedFileName(safeName, file.sha256)
+        : safeName;
+      const partPath = path.join(targetDir, `${targetFileName}.part`);
+      const finalPath = path.join(targetDir, targetFileName);
 
       const url = `${hostUrl}/mods/${encodeURIComponent(safeName)}`;
       const res = await fetch(url, { signal: controller.signal });
@@ -464,6 +541,9 @@ export async function downloadMissingMods(params: {
           fs.unlinkSync(finalPath);
         }
         fs.renameSync(partPath, finalPath);
+        if (useCacheNaming) {
+          updateBeamMPLauncherModsJson(targetDir, safeName, targetFileName);
+        }
         completedFiles += 1;
         emitProgress(safeName, true);
       } catch (err) {
