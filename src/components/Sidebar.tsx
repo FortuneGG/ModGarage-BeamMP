@@ -56,8 +56,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside className="sidebar">
-      <div className="brand">
-        ModGarage <span>для BeamMP</span>
+      <div
+        className="brand"
+        style={{ display: 'flex', alignItems: 'center', gap: 10 }}
+      >
+        <img
+          src="./icon.png"
+          alt="ModGarage"
+          style={{ width: 28, height: 28, borderRadius: 6, flexShrink: 0 }}
+        />
+        <div>
+          ModGarage <span>для BeamMP</span>
+        </div>
       </div>
 
       <div className="nav-section-label">Библиотека сервера</div>

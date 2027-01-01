@@ -123,6 +123,7 @@ function createWindow(): void {
     minHeight: 640,
     backgroundColor: '#1a212a',
     title: 'ModGarage для BeamMP',
+    icon: path.join(__dirname, '../../build/icon.png'),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

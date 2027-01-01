@@ -1,6 +1,6 @@
 {
   "name": "modgarage-beammp",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "ModGarage для BeamMP — удобный менеджер сервера, модов, машин и карт BeamMP",
   "main": "dist-electron/electron/main.js",
   "scripts": {
@@ -21,9 +21,11 @@
     "files": [
       "dist/**/*",
       "dist-electron/**/*",
+      "build/icon.png",
       "package.json"
     ],
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         {
           "target": "portable",
