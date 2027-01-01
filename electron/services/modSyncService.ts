@@ -52,15 +52,25 @@ export async function computeFileSha256(filePath: string): Promise<string> {
 
 function getLocalLanIp(): string {
   const ifaces = os.networkInterfaces();
-  for (const list of Object.values(ifaces)) {
+  let radminIp = '';
+  let lanIp = '';
+  for (const [name, list] of Object.entries(ifaces)) {
     if (!list) continue;
     for (const iface of list) {
       if (iface.family === 'IPv4' && !iface.internal) {
-        return iface.address;
+        // Prefer Radmin VPN adapter (26.x.x.x or adapter name containing "radmin")
+        if (
+          iface.address.startsWith('26.') ||
+          name.toLowerCase().includes('radmin')
+        ) {
+          radminIp = iface.address;
+        } else if (!lanIp) {
+          lanIp = iface.address;
+        }
       }
     }
   }
-  return '127.0.0.1';
+  return radminIp || lanIp || '127.0.0.1';
 }
 
 export function detectBeamMPMultiplayerModsDir(
@@ -292,7 +302,11 @@ export class ModSyncHostServer {
                 res.end();
                 return;
               }
-              fs.createReadStream(fullPath, { start, end }).pipe(res);
+              fs.createReadStream(fullPath, {
+                start,
+                end,
+                highWaterMark: 1024 * 1024,
+              }).pipe(res);
               return;
             }
           }
@@ -306,7 +320,7 @@ export class ModSyncHostServer {
             res.end();
             return;
           }
-          fs.createReadStream(fullPath).pipe(res);
+          fs.createReadStream(fullPath, { highWaterMark: 1024 * 1024 }).pipe(res);
           return;
         }
 
@@ -318,6 +332,10 @@ export class ModSyncHostServer {
           res.end('Internal Error');
         }
       }
+    });
+
+    server.on('connection', (socket) => {
+      socket.setNoDelay(true);
     });
 
     await new Promise<void>((resolve, reject) => {
@@ -449,6 +467,95 @@ export function cancelClientSync(): void {
   }
 }
 
+const RANGE_THRESHOLD_BYTES = 8 * 1024 * 1024; // 8 MB+ files download in parallel Range chunks
+const RANGE_PARTS_PER_FILE = 6; // 6 parallel TCP streams per large file (huge boost over Radmin VPN)
+
+async function downloadFileSingleStream(
+  url: string,
+  partPath: string,
+  signal: AbortSignal,
+  onBytes: (n: number) => void
+): Promise<void> {
+  const res = await fetch(url, { signal });
+  if (!res.ok || !res.body) {
+    throw new Error(`Ошибка загрузки (HTTP ${res.status})`);
+  }
+  const writer = fs.createWriteStream(partPath, { highWaterMark: 1024 * 1024 });
+  const reader = res.body.getReader();
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        const buf = Buffer.from(value);
+        if (!writer.write(buf)) {
+          await new Promise<void>((resolve) => writer.once('drain', resolve));
+        }
+        onBytes(buf.length);
+      }
+    }
+    await new Promise<void>((resolve, reject) => {
+      writer.on('finish', () => resolve());
+      writer.on('error', reject);
+      writer.end();
+    });
+  } catch (err) {
+    writer.destroy();
+    throw err;
+  }
+}
+
+async function downloadFileMultiRange(
+  url: string,
+  partPath: string,
+  fileSize: number,
+  signal: AbortSignal,
+  onBytes: (n: number) => void
+): Promise<void> {
+  const parts = RANGE_PARTS_PER_FILE;
+  const chunkSize = Math.ceil(fileSize / parts);
+
+  // Pre-allocate target .part file
+  const fh = await fs.promises.open(partPath, 'w');
+  try {
+    await fh.truncate(fileSize);
+
+    const ranges: Array<{ start: number; end: number }> = [];
+    for (let i = 0; i < parts; i++) {
+      const start = i * chunkSize;
+      if (start >= fileSize) break;
+      const end = Math.min(fileSize - 1, start + chunkSize - 1);
+      ranges.push({ start, end });
+    }
+
+    await Promise.all(
+      ranges.map(async ({ start, end }) => {
+        const res = await fetch(url, {
+          headers: { Range: `bytes=${start}-${end}` },
+          signal,
+        });
+        if (res.status !== 206 || !res.body) {
+          throw new Error(`RANGE_UNSUPPORTED:${res.status}`);
+        }
+        const reader = res.body.getReader();
+        let writePos = start;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            const buf = Buffer.from(value);
+            await fh.write(buf, 0, buf.length, writePos);
+            writePos += buf.length;
+            onBytes(buf.length);
+          }
+        }
+      })
+    );
+  } finally {
+    await fh.close();
+  }
+}
+
 export async function downloadMissingMods(params: {
   rawHostUrl: string;
   targetDir: string;
@@ -456,7 +563,7 @@ export async function downloadMissingMods(params: {
   concurrency?: number;
   onProgress: (progress: SyncDownloadProgress) => void;
 }): Promise<void> {
-  const { rawHostUrl, targetDir, files, concurrency = 3, onProgress } = params;
+  const { rawHostUrl, targetDir, files, concurrency = 4, onProgress } = params;
   const hostUrl = normalizeHostUrl(rawHostUrl);
 
   fs.mkdirSync(targetDir, { recursive: true });
@@ -507,31 +614,52 @@ export async function downloadMissingMods(params: {
         : safeName;
       const partPath = path.join(targetDir, `${targetFileName}.part`);
       const finalPath = path.join(targetDir, targetFileName);
-
       const url = `${hostUrl}/mods/${encodeURIComponent(safeName)}`;
-      const res = await fetch(url, { signal: controller.signal });
-      if (!res.ok || !res.body) {
-        throw new Error(`Не удалось скачать ${safeName} (HTTP ${res.status})`);
-      }
-
-      const writer = fs.createWriteStream(partPath);
-      const reader = res.body.getReader();
 
       try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (value) {
-            writer.write(Buffer.from(value));
-            downloadedBytes += value.length;
-            emitProgress(safeName);
+        if (file.sizeBytes >= RANGE_THRESHOLD_BYTES) {
+          const partBytesBefore = downloadedBytes;
+          try {
+            await downloadFileMultiRange(
+              url,
+              partPath,
+              file.sizeBytes,
+              controller.signal,
+              (n) => {
+                downloadedBytes += n;
+                emitProgress(safeName);
+              }
+            );
+          } catch (rangeErr) {
+            if (
+              rangeErr instanceof Error &&
+              rangeErr.message.startsWith('RANGE_UNSUPPORTED')
+            ) {
+              downloadedBytes = partBytesBefore;
+              await downloadFileSingleStream(
+                url,
+                partPath,
+                controller.signal,
+                (n) => {
+                  downloadedBytes += n;
+                  emitProgress(safeName);
+                }
+              );
+            } else {
+              throw rangeErr;
+            }
           }
+        } else {
+          await downloadFileSingleStream(
+            url,
+            partPath,
+            controller.signal,
+            (n) => {
+              downloadedBytes += n;
+              emitProgress(safeName);
+            }
+          );
         }
-        await new Promise<void>((resolve, reject) => {
-          writer.on('finish', () => resolve());
-          writer.on('error', reject);
-          writer.end();
-        });
 
         if (fs.existsSync(finalPath)) {
           fs.unlinkSync(finalPath);
@@ -543,7 +671,6 @@ export async function downloadMissingMods(params: {
         completedFiles += 1;
         emitProgress(safeName, true);
       } catch (err) {
-        writer.destroy();
         try {
           if (fs.existsSync(partPath)) fs.unlinkSync(partPath);
         } catch {
