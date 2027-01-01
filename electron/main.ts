@@ -706,11 +706,29 @@ ipcMain.handle(
       height: 700,
       title: 'Скачивание мода — ModGarage (архив .zip добавится автоматически)',
       backgroundColor: '#1a212a',
+      icon: path.join(__dirname, '../../build/icon.png'),
       autoHideMenuBar: true,
       webPreferences: {
         contextIsolation: true,
         nodeIntegration: false,
       },
+    });
+
+    // Capture session reference BEFORE the window can ever be closed/destroyed
+    const dlSession = dlWin.webContents.session;
+
+    // Keep download redirects in the same window and block external ad popups
+    dlWin.webContents.setWindowOpenHandler(({ url: nextUrl }) => {
+      if (
+        /modsfire|sharemods|modland|mediafire|mega\.nz|google|yandex|pixeldrain|gofile|\.zip/i.test(
+          nextUrl
+        )
+      ) {
+        if (!dlWin.isDestroyed()) {
+          dlWin.loadURL(nextUrl).catch(() => {});
+        }
+      }
+      return { action: 'deny' };
     });
 
     const onWillDownload = (
@@ -748,7 +766,11 @@ ipcMain.handle(
               status: 'done',
               importedName: imported.name,
             });
-            if (!dlWin.isDestroyed()) dlWin.close();
+            try {
+              if (!dlWin.isDestroyed()) dlWin.close();
+            } catch {
+              // ignore if already closed
+            }
           } catch (err) {
             sendDownloadProgress({
               fileName,
@@ -771,9 +793,9 @@ ipcMain.handle(
       });
     };
 
-    dlWin.webContents.session.on('will-download', onWillDownload);
+    dlSession.on('will-download', onWillDownload);
     dlWin.on('closed', () => {
-      dlWin.webContents.session.removeListener('will-download', onWillDownload);
+      dlSession.removeListener('will-download', onWillDownload);
     });
 
     dlWin.loadURL(url).catch(() => {
