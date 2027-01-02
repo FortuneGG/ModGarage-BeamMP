@@ -103,12 +103,17 @@ export interface SyncManifestFile {
   fileName: string;
   sizeBytes: number;
   sha256: string;
+  isMap?: boolean;
 }
 
 export interface SyncManifest {
   serverName: string;
   beammpPort: number;
   map: string;
+  mapName?: string;
+  mapIsMod?: boolean;
+  mapFileName?: string;
+  mapFoundOnHost?: boolean;
   generatedAt: number;
   files: SyncManifestFile[];
 }
@@ -120,8 +125,17 @@ export interface SyncServerStatus {
   localUrl: string;
   filesCount: number;
   totalBytes: number;
+  mapName?: string;
+  mapIsMod?: boolean;
+  mapFoundOnHost?: boolean;
   lastError?: string;
 }
+
+export type SyncMapStatus =
+  | 'standard'
+  | 'installed'
+  | 'missing_download'
+  | 'missing_on_host';
 
 export interface SyncCheckResult {
   serverName: string;
@@ -131,6 +145,10 @@ export interface SyncCheckResult {
   alreadyHaveCount: number;
   missingFiles: SyncManifestFile[];
   missingBytes: number;
+  mapName: string;
+  mapStatus: SyncMapStatus;
+  mapFileName?: string;
+  mapSizeBytes?: number;
 }
 
 export interface SyncDownloadProgress {

@@ -9,9 +9,37 @@ import {
   SyncDownloadProgress,
   SyncManifest,
   SyncManifestFile,
+  SyncMapStatus,
   SyncServerStatus,
 } from '../../shared/types';
 import { getClientResourcesDir } from './libraryService';
+import { inspectZipArchive } from './zipInspector';
+
+const VANILLA_MAP_SLUGS = new Set([
+  'west_coast_usa',
+  'east_coast_usa',
+  'italy',
+  'utah',
+  'gridmap_v2',
+  'smallgrid',
+  'hirochi_raceway',
+  'industrial',
+  'johnson_valley',
+  'jungle_rock_island',
+  'small_island',
+  'automation_test_track',
+  'cliff',
+  'derby',
+  'driver_training',
+  'glow_city',
+  'showroom_v2',
+  'template',
+]);
+
+function extractMapSlug(mapPath: string): string {
+  const m = (mapPath || '').match(/levels\/([^/]+)/i);
+  return m ? m[1].toLowerCase() : '';
+}
 
 interface HashCacheEntry {
   sizeBytes: number;
@@ -180,6 +208,15 @@ export class ModSyncHostServer {
     );
     const files: SyncManifestFile[] = [];
 
+    const activeMapPath = (config.Map || '').trim();
+    const mapSlug = extractMapSlug(activeMapPath);
+    const mapIsMod = Boolean(mapSlug && !VANILLA_MAP_SLUGS.has(mapSlug));
+    let mapName = mapSlug
+      ? mapSlug.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+      : activeMapPath || 'Не указана';
+    let mapFileName: string | undefined;
+    let mapFoundOnHost = !mapIsMod;
+
     if (fs.existsSync(clientDir)) {
       const entries = fs
         .readdirSync(clientDir)
@@ -192,10 +229,32 @@ export class ModSyncHostServer {
           const stat = fs.statSync(fullPath);
           if (!stat.isFile()) continue;
           const sha256 = await computeFileSha256(fullPath);
+
+          let isThisActiveMap = false;
+          if (mapIsMod) {
+            try {
+              const info = inspectZipArchive(fullPath);
+              if (
+                info.type === 'map' &&
+                ((info.mapPath &&
+                  info.mapPath.toLowerCase() === activeMapPath.toLowerCase()) ||
+                  info.internalKeys.includes(`levels/${mapSlug}`))
+              ) {
+                isThisActiveMap = true;
+                mapFileName = fileName;
+                mapFoundOnHost = true;
+                if (info.name) mapName = info.name;
+              }
+            } catch {
+              // ignore inspect errors on single zip
+            }
+          }
+
           files.push({
             fileName,
             sizeBytes: stat.size,
             sha256,
+            isMap: isThisActiveMap || undefined,
           });
         } catch {
           // skip unreadable file
@@ -203,10 +262,17 @@ export class ModSyncHostServer {
       }
     }
 
+    // Put active mod map first in manifest so clients always check & download it first
+    files.sort((a, b) => (b.isMap ? 1 : 0) - (a.isMap ? 1 : 0));
+
     return {
       serverName: config.Name || 'BeamMP Server',
       beammpPort: config.Port || 30814,
-      map: config.Map || '',
+      map: activeMapPath,
+      mapName,
+      mapIsMod,
+      mapFileName,
+      mapFoundOnHost,
       generatedAt: Date.now(),
       files,
     };
@@ -365,6 +431,9 @@ export class ModSyncHostServer {
       localUrl: `http://${lanIp}:${port}`,
       filesCount: initialManifest.files.length,
       totalBytes: initialManifest.files.reduce((acc, f) => acc + f.sizeBytes, 0),
+      mapName: initialManifest.mapName,
+      mapIsMod: initialManifest.mapIsMod,
+      mapFoundOnHost: initialManifest.mapFoundOnHost,
       lastError: undefined,
     };
 
@@ -414,6 +483,8 @@ export async function checkRemoteSync(
   let alreadyHaveCount = 0;
 
   const useBeamMPCacheNaming = isBeamMPLauncherCacheDir(targetDir);
+  let activeMapInstalled = false;
+  let activeMapSizeBytes: number | undefined;
 
   for (const remoteFile of manifest.files) {
     const safeName = path.basename(remoteFile.fileName);
@@ -440,12 +511,48 @@ export async function checkRemoteSync(
       }
     }
 
+    const isMapFile =
+      Boolean(remoteFile.isMap) ||
+      (Boolean(manifest.mapFileName) &&
+        remoteFile.fileName.toLowerCase() === manifest.mapFileName!.toLowerCase());
+
+    if (isMapFile) {
+      activeMapSizeBytes = remoteFile.sizeBytes;
+      if (matches) activeMapInstalled = true;
+    }
+
     if (matches) {
       alreadyHaveCount += 1;
     } else {
-      missingFiles.push(remoteFile);
+      missingFiles.push({ ...remoteFile, isMap: isMapFile || undefined });
     }
   }
+
+  // Ensure missing mod map is always first in the download queue
+  missingFiles.sort((a, b) => (b.isMap ? 1 : 0) - (a.isMap ? 1 : 0));
+
+  const mapSlug = extractMapSlug(manifest.map || '');
+  const mapIsMod =
+    manifest.mapIsMod !== undefined
+      ? manifest.mapIsMod
+      : Boolean(mapSlug && !VANILLA_MAP_SLUGS.has(mapSlug));
+
+  let mapStatus: SyncMapStatus = 'standard';
+  if (mapIsMod) {
+    if (manifest.mapFoundOnHost === false || (!manifest.mapFileName && !activeMapSizeBytes)) {
+      mapStatus = 'missing_on_host';
+    } else if (activeMapInstalled) {
+      mapStatus = 'installed';
+    } else {
+      mapStatus = 'missing_download';
+    }
+  }
+
+  const mapName =
+    manifest.mapName ||
+    (mapSlug
+      ? mapSlug.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+      : manifest.map || 'Не указана');
 
   return {
     serverName: manifest.serverName,
@@ -455,6 +562,10 @@ export async function checkRemoteSync(
     alreadyHaveCount,
     missingFiles,
     missingBytes: missingFiles.reduce((acc, f) => acc + f.sizeBytes, 0),
+    mapName,
+    mapStatus,
+    mapFileName: manifest.mapFileName,
+    mapSizeBytes: activeMapSizeBytes,
   };
 }
 
@@ -659,6 +770,22 @@ export async function downloadMissingMods(params: {
               emitProgress(safeName);
             }
           );
+        }
+
+        // Verify downloaded file integrity (size + SHA-256) before finalizing
+        const partStat = fs.statSync(partPath);
+        if (partStat.size !== file.sizeBytes) {
+          throw new Error(
+            `Файл ${safeName} скачался не полностью (${partStat.size} из ${file.sizeBytes} байт)`
+          );
+        }
+        if (file.sha256) {
+          const actualHash = await computeFileSha256(partPath);
+          if (actualHash !== file.sha256) {
+            throw new Error(
+              `Ошибка контрольной суммы (SHA-256) файла ${safeName} — попробуйте скачать ещё раз`
+            );
+          }
         }
 
         if (fs.existsSync(finalPath)) {

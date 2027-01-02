@@ -274,9 +274,27 @@ export const ModSyncScreen: React.FC<ModSyncScreenProps> = ({
                   : '○ Раздача остановлена'}
               </b>
               {hostStatus.running && (
-                <div className="field-hint" style={{ marginTop: 4 }}>
-                  Доступно модов: {hostStatus.filesCount} ({formatBytes(hostStatus.totalBytes)})
-                </div>
+                <>
+                  <div className="field-hint" style={{ marginTop: 4 }}>
+                    Доступно модов: {hostStatus.filesCount} ({formatBytes(hostStatus.totalBytes)})
+                  </div>
+                  <div
+                    style={{
+                      marginTop: 6,
+                      fontSize: 13,
+                      color:
+                        hostStatus.mapIsMod && !hostStatus.mapFoundOnHost
+                          ? 'var(--status-error)'
+                          : 'var(--status-info)',
+                    }}
+                  >
+                    {hostStatus.mapIsMod
+                      ? hostStatus.mapFoundOnHost
+                        ? `✓ Модовая карта «${hostStatus.mapName}» включена в раздачу`
+                        : `✕ Внимание: карта «${hostStatus.mapName}» не найдена в Resources/Client! Нажмите «Применить на сервер».`
+                      : `✓ Карта сервера: ${hostStatus.mapName || 'стандартная'} (стандартная)`}
+                  </div>
+                </>
               )}
             </div>
 
@@ -420,7 +438,7 @@ export const ModSyncScreen: React.FC<ModSyncScreenProps> = ({
                     </button>
                   )}
 
-                {progress.status === 'downloading' && (
+                  {progress.status === 'downloading' && (
                   <button
                     type="button"
                     className="btn btn-secondary"
@@ -429,6 +447,46 @@ export const ModSyncScreen: React.FC<ModSyncScreenProps> = ({
                     Отменить
                   </button>
                 )}
+              </div>
+
+              {/* Explicit Server Map Check Block */}
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: 10,
+                  background: 'var(--bg-main)',
+                  border:
+                    checkResult.mapStatus === 'missing_on_host'
+                      ? '1px solid rgba(255, 107, 107, 0.5)'
+                      : checkResult.mapStatus === 'missing_download'
+                      ? '1px solid rgba(255, 200, 87, 0.45)'
+                      : '1px solid rgba(127, 212, 255, 0.3)',
+                }}
+              >
+                <div style={{ fontWeight: 700, fontSize: 14 }}>
+                  Карта сервера: {checkResult.mapName}
+                </div>
+                <div
+                  style={{
+                    marginTop: 4,
+                    fontSize: 13,
+                    color:
+                      checkResult.mapStatus === 'missing_on_host'
+                        ? 'var(--status-error)'
+                        : checkResult.mapStatus === 'missing_download'
+                        ? 'var(--status-warn)'
+                        : 'var(--status-info)',
+                  }}
+                >
+                  {checkResult.mapStatus === 'standard' &&
+                    '✓ Стандартная карта игры — скачивание не требуется'}
+                  {checkResult.mapStatus === 'installed' &&
+                    `✓ Модовая карта уже установлена (${checkResult.mapFileName || 'в кэше BeamMP'})`}
+                  {checkResult.mapStatus === 'missing_download' &&
+                    `! Модовая карта отсутствует — будет скачана первой (${checkResult.mapFileName}${checkResult.mapSizeBytes ? `, ${formatBytes(checkResult.mapSizeBytes)}` : ''})`}
+                  {checkResult.mapStatus === 'missing_on_host' &&
+                    '✕ Модовая карта не найдена у хоста в Resources/Client! Попросите хоста нажать «Применить на сервер».'}
+                </div>
               </div>
 
               {progress.status === 'downloading' && (
@@ -502,7 +560,23 @@ export const ModSyncScreen: React.FC<ModSyncScreenProps> = ({
                         borderRadius: 8,
                       }}
                     >
-                      <span>{f.fileName}</span>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        {f.isMap && (
+                          <span
+                            style={{
+                              background: 'var(--accent)',
+                              color: 'var(--accent-text)',
+                              fontSize: 11,
+                              fontWeight: 700,
+                              padding: '2px 7px',
+                              borderRadius: 5,
+                            }}
+                          >
+                            КАРТА
+                          </span>
+                        )}
+                        {f.fileName}
+                      </span>
                       <span style={{ color: 'var(--text-secondary)' }}>
                         {formatBytes(f.sizeBytes)}
                       </span>
